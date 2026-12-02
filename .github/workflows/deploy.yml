@@ -1,0 +1,62 @@
+name: Build and Deploy TensorFlow XLA MLIR Explorer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout script repository
+        uses: actions/checkout@v4
+
+      - name: Sparse-checkout XLA & OpenXLA Milestones (tf-v1.15.0 -> tf-v2.8.0 -> openxla-latest)
+        run: |
+          mkdir -p /tmp/repos
+          TF_HOST="github.com"
+          TF_PATH="tensorflow/tensorflow.git"
+          TF_REPO="https://${TF_HOST}/${TF_PATH}"
+
+          XLA_HOST="github.com"
+          XLA_PATH="openxla/xla.git"
+          XLA_REPO="https://${XLA_HOST}/${XLA_PATH}"
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "v1.15.0" "$TF_REPO" "/tmp/repos/tf-v1.15.0"
+          git -C "/tmp/repos/tf-v1.15.0" sparse-checkout set --no-cone \
+            tensorflow/compiler/xla/service/hlo_module.h \
+            tensorflow/compiler/xla/service/hlo_instruction.h \
+            tensorflow/compiler/xla/service/instruction_fusion.cc \
+            tensorflow/compiler/xla/service/cpu
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "v2.8.0" "$TF_REPO" "/tmp/repos/tf-v2.8.0"
+          git -C "/tmp/repos/tf-v2.8.0" sparse-checkout set --no-cone \
+            tensorflow/compiler/mlir/xla/transforms \
+            tensorflow/compiler/xla/pjrt \
+            tensorflow/compiler/xla/service/gpu
+
+          git clone --depth 1 --filter=blob:none --sparse "$XLA_REPO" "/tmp/repos/openxla-latest"
+          git -C "/tmp/repos/openxla-latest" sparse-checkout set --no-cone \
+            xla/hlo/ir \
+            xla/service/instruction_fusion.cc \
+            xla/service/cpu \
+            xla/service/gpu \
+            xla/pjrt
+
+      - name: Generate Multi-Version Clickable HTML
+        run: |
+          python3 build_html.py /tmp/repos /tmp/site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/site
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
